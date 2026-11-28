@@ -7,6 +7,6 @@
   "websiteUrl": "https://chemenova.com/intelliform/free",
   "repository": { "url": "https://github.com/Cheme-Nova/intelliform-mcp", "source": "github" },
   "remotes": [
-    { "type": "streamable-http", "url": "https://intelliform-mcp.YOUR-SUBDOMAIN.workers.dev/mcp" }
+    { "type": "streamable-http", "url": "https://intelliform-mcp.chemenova.workers.dev/mcp" }
   ]
 }

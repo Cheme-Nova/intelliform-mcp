@@ -4,7 +4,7 @@ Lets any AI agent (Claude, ChatGPT, Cursor and others) call **ChemeNova's Intell
 
 This is a thin client over the live IntelliForm public API, running on Cloudflare Workers. None of IntelliForm's optimization methods live in this repo.
 
-**Endpoint:** `https://intelliform-mcp.YOUR-SUBDOMAIN.workers.dev/mcp` (Streamable HTTP)
+**Endpoint:** `https://intelliform-mcp.chemenova.workers.dev/mcp` (Streamable HTTP)
 
 ## Tools
 | Tool | What it does | IntelliForm route |
@@ -18,9 +18,9 @@ This is a thin client over the live IntelliForm public API, running on Cloudflar
 | `list_verticals` | Supported industries | `/api/v1/verticals` |
 
 ## Connect
-- **Claude Code:** `claude mcp add --transport http intelliform https://intelliform-mcp.YOUR-SUBDOMAIN.workers.dev/mcp`
+- **Claude Code:** `claude mcp add --transport http intelliform https://intelliform-mcp.chemenova.workers.dev/mcp`
 - **Claude.ai:** Settings → Connectors → Add custom connector → paste the URL
-- **Cursor:** `{"mcpServers":{"intelliform":{"url":"https://intelliform-mcp.YOUR-SUBDOMAIN.workers.dev/mcp"}}}` in `.cursor/mcp.json`
+- **Cursor:** `{"mcpServers":{"intelliform":{"url":"https://intelliform-mcp.chemenova.workers.dev/mcp"}}}` in `.cursor/mcp.json`
 
 Try asking: *"Use IntelliForm to find a bio-based food emulsifier blend under $4/kg, then simulate pilot-scale manufacturing."*
 

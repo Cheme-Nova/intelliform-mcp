@@ -6,7 +6,7 @@
   "compatibility_flags": ["nodejs_compat"],
   "vars": {
     "INTELLIFORM_API_URL": "https://intelliform-4x48.onrender.com",
-    "MCP_ALLOWED_HOSTS": "",
+    "MCP_ALLOWED_HOSTS": "intelliform-mcp.chemenova.workers.dev",
     "MCP_PER_IP_HOURLY": "30"
   },
   "observability": { "enabled": true }
