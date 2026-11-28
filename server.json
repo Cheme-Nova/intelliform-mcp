@@ -1,0 +1,12 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Cheme-Nova/intelliform",
+  "title": "IntelliForm by ChemeNova",
+  "description": "Green specialty chemical formulation: Pareto optimization, QSAR, reformulation, digital twin, carbon passports.",
+  "version": "0.2.0",
+  "websiteUrl": "https://chemenova.com/intelliform/free",
+  "repository": { "url": "https://github.com/Cheme-Nova/intelliform-mcp", "source": "github" },
+  "remotes": [
+    { "type": "streamable-http", "url": "https://intelliform-mcp.YOUR-SUBDOMAIN.workers.dev/mcp" }
+  ]
+}

@@ -1,0 +1,217 @@
+/**
+ * IntelliForm MCP Server — ChemeNova (Cloudflare Worker)
+ *
+ * Exposes ChemeNova's live IntelliForm public API to AI agents (Claude,
+ * ChatGPT, Cursor, ...) over the Model Context Protocol (Streamable HTTP).
+ * Thin client: every tool calls the deployed IntelliForm API. No optimizer,
+ * agent or parser code lives here.
+ */
+import {
+  McpServer,
+  createMcpHandler,
+  hostHeaderValidationResponse,
+  type McpHttpHandler,
+} from "@modelcontextprotocol/server";
+import * as z from "zod";
+
+export interface Env {
+  INTELLIFORM_API_URL: string;
+  INTELLIFORM_API_KEY?: string; // optional secret, sent as X-Api-Key
+  MCP_ALLOWED_HOSTS?: string; // comma-separated, e.g. "intelliform-mcp.<you>.workers.dev"
+  MCP_PER_IP_HOURLY?: string; // best-effort per-IP tool-call cap
+}
+
+const MAX_CHARS = 20_000;
+const VERTICALS = [
+  "personal_care", "industrial", "agricultural", "pharmaceutical",
+  "food", "fabric_laundry", "paint_coatings",
+] as const;
+const FAILURES = ["viscosity", "stability", "pH", "color", "odor", "certification", "eco_score"] as const;
+
+const vertical = z.enum(VERTICALS).describe("IntelliForm industry vertical");
+const blend = z
+  .record(z.string(), z.number())
+  .describe("Formulation as ingredient name -> amount, as returned by find_pareto_formulations");
+
+// ── best-effort per-IP limiter (per isolate; IntelliForm enforces its own limits too) ──
+const calls = new Map<string, number[]>();
+function overLimit(ip: string, limit: number): boolean {
+  const now = Date.now();
+  const recent = (calls.get(ip) ?? []).filter((t) => now - t < 3_600_000);
+  if (recent.length >= limit) return true;
+  recent.push(now);
+  calls.set(ip, recent);
+  if (calls.size > 5_000) calls.clear();
+  return false;
+}
+
+type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
+const ok = (data: unknown): ToolResult => {
+  let text = JSON.stringify(data, null, 1);
+  if (text.length > MAX_CHARS) text = JSON.stringify({ truncated: true, preview: text.slice(0, MAX_CHARS) });
+  return { content: [{ type: "text", text }] };
+};
+const fail = (msg: string): ToolResult => ({ content: [{ type: "text", text: msg }], isError: true });
+
+function buildServer(env: Env, clientIp: string): McpServer {
+  const api = (env.INTELLIFORM_API_URL || "https://intelliform-4x48.onrender.com").replace(/\/$/, "");
+  const perIp = Number(env.MCP_PER_IP_HOURLY || "30");
+
+  async function call(method: "GET" | "POST", path: string, payload?: unknown): Promise<ToolResult> {
+    if (overLimit(clientIp, perIp)) {
+      return fail("IntelliForm public demo limit reached for this hour. Contact ChemeNova (chemenova.com) for API access.");
+    }
+    const headers: Record<string, string> = {
+      "User-Agent": "intelliform-mcp/0.2",
+      "Content-Type": "application/json",
+      // Real end-user IP (from Cloudflare) so IntelliForm rate-limits per user, not per Worker
+      "X-Forwarded-For": clientIp,
+    };
+    if (env.INTELLIFORM_API_KEY) headers["X-Api-Key"] = env.INTELLIFORM_API_KEY;
+    try {
+      const r = await fetch(`${api}${path}`, {
+        method,
+        headers,
+        body: payload === undefined ? undefined : JSON.stringify(payload),
+        signal: AbortSignal.timeout(150_000), // covers an upstream Render cold start
+      });
+      if (r.status === 429) return fail("IntelliForm free-tier limit reached. Try again later.");
+      if (!r.ok) return fail(`IntelliForm API error ${r.status}: ${(await r.text()).slice(0, 300)}`);
+      return ok(await r.json());
+    } catch (e) {
+      return fail(`IntelliForm API unreachable (it may be waking up — retry in a minute): ${String(e)}`);
+    }
+  }
+
+  const server = new McpServer(
+    { name: "intelliform", title: "IntelliForm by ChemeNova", version: "0.2.0", websiteUrl: "https://chemenova.com/intelliform/free" },
+    {
+      instructions:
+        "IntelliForm is ChemeNova's AI platform for green specialty chemical formulation. Use these tools to find " +
+        "cost / bio-based / performance trade-off formulations, predict molecular properties from SMILES, diagnose " +
+        "failed batches, simulate scale-up, and generate ISO 14067 carbon passports. Results come from IntelliForm's " +
+        "public tier; for production use, contact ChemeNova.",
+    },
+  );
+
+  server.registerTool(
+    "list_verticals",
+    { title: "List verticals", description: "List the industry verticals ChemeNova's IntelliForm formulates for.", inputSchema: z.object({}) },
+    async () => call("GET", "/api/v1/verticals"),
+  );
+
+  server.registerTool(
+    "find_pareto_formulations",
+    {
+      title: "Find Pareto-optimal formulations",
+      description:
+        "Find Pareto-optimal green formulations with ChemeNova's IntelliForm NSGA optimizer, trading off cost (USD/kg), " +
+        "bio-based content (%) and performance score (0-100) over IntelliForm's curated bio-based ingredient database.",
+      inputSchema: z.object({
+        vertical,
+        max_cost_usd_per_kg: z.number().positive().default(999),
+        min_bio_based_pct: z.number().min(0).max(100).default(0),
+        min_performance: z.number().min(0).max(100).default(0),
+      }),
+    },
+    async (a) =>
+      call("POST", "/api/v1/optimize/pareto", {
+        vertical: a.vertical,
+        constraints: { max_cost: a.max_cost_usd_per_kg, min_bio: a.min_bio_based_pct, min_perf: a.min_performance },
+      }),
+  );
+
+  server.registerTool(
+    "predict_molecule_properties",
+    {
+      title: "Predict molecule properties (QSAR)",
+      description: "Predict biodegradability, ecotoxicity and performance for 1-10 molecules (SMILES) using IntelliForm's QSAR models (ChemeNova).",
+      inputSchema: z.object({ smiles: z.array(z.string().min(1)).min(1).max(10) }),
+    },
+    async (a) => call("POST", "/api/v1/predict/qsar", { smiles: a.smiles }),
+  );
+
+  server.registerTool(
+    "diagnose_and_reformulate",
+    {
+      title: "Diagnose & reformulate a failed batch",
+      description:
+        "Diagnose a failed formulation and get corrective reformulation suggestions from IntelliForm's Closed-Loop " +
+        "Reformulation Intelligence (ChemeNova). Use when a batch fails on viscosity, stability, pH, color, odor, certification or eco score.",
+      inputSchema: z.object({ blend, failure_type: z.enum(FAILURES), vertical }),
+    },
+    async (a) => call("POST", "/api/v1/reformulate", a),
+  );
+
+  server.registerTool(
+    "simulate_manufacturing",
+    {
+      title: "Simulate manufacturing (Digital Twin)",
+      description:
+        "Simulate manufacturing a formulation with IntelliForm's Digital Twin (ChemeNova): process timeline, energy/CO2, " +
+        "yield and scale-up risks. Set compare_scales=true to compare lab, bench, pilot and production scales.",
+      inputSchema: z.object({
+        blend,
+        batch_kg: z.number().positive().default(500),
+        vertical: z.enum([...VERTICALS, "all"]).default("all"),
+        compare_scales: z.boolean().default(false),
+      }),
+    },
+    async (a) => call("POST", "/api/v1/digital-twin/simulate", a),
+  );
+
+  server.registerTool(
+    "generate_carbon_passport",
+    {
+      title: "Generate carbon passport",
+      description: "Generate an ISO 14067-style carbon footprint passport for a formulation with ChemeNova's IntelliForm.",
+      inputSchema: z.object({
+        blend,
+        product_name: z.string().default("IntelliForm Formulation"),
+        batch_kg: z.number().positive().default(500),
+      }),
+    },
+    async (a) => call("POST", "/api/v1/export/carbon-passport", a),
+  );
+
+  server.registerTool(
+    "lookup_ingredients",
+    {
+      title: "Look up ingredients (PubChem)",
+      description: "Look up CAS number, SMILES and molecular weight for 1-30 ingredient names via IntelliForm's PubChem enrichment (ChemeNova).",
+      inputSchema: z.object({ names: z.array(z.string().min(1)).min(1).max(30) }),
+    },
+    async (a) => call("POST", "/api/v1/pubchem/enrich", { names: a.names }),
+  );
+
+  return server;
+}
+
+let handler: McpHttpHandler | undefined;
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+
+    if (url.pathname === "/" || url.pathname === "/health") {
+      return Response.json({
+        name: "IntelliForm MCP Server by ChemeNova",
+        mcp_endpoint: `${url.origin}/mcp`,
+        docs: "https://github.com/Cheme-Nova/intelliform-mcp",
+      });
+    }
+    if (url.pathname !== "/mcp") return new Response("Not found", { status: 404 });
+
+    const hosts = (env.MCP_ALLOWED_HOSTS || "").split(",").map((h) => h.trim()).filter(Boolean);
+    if (hosts.length) {
+      const rejected = hostHeaderValidationResponse(request, hosts);
+      if (rejected) return rejected;
+    }
+
+    handler ??= createMcpHandler((ctx) => {
+      const ip = ctx.requestInfo?.headers.get("cf-connecting-ip") ?? "unknown";
+      return buildServer(env, ip);
+    });
+    return handler.fetch(request);
+  },
+};

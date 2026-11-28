@@ -1,0 +1,13 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "intelliform-mcp",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "vars": {
+    "INTELLIFORM_API_URL": "https://intelliform-4x48.onrender.com",
+    "MCP_ALLOWED_HOSTS": "",
+    "MCP_PER_IP_HOURLY": "30"
+  },
+  "observability": { "enabled": true }
+}
