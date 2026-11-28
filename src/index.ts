@@ -19,6 +19,7 @@ export interface Env {
   INTELLIFORM_API_KEY?: string; // optional secret, sent as X-Api-Key
   MCP_ALLOWED_HOSTS?: string; // comma-separated, e.g. "intelliform-mcp.<you>.workers.dev"
   MCP_PER_IP_HOURLY?: string; // best-effort per-IP tool-call cap
+  MCP_ENABLE_QSAR?: string; // "1" to expose predict_molecule_properties (needs ~1.2 GB on the API host)
 }
 
 const MAX_CHARS = 20_000;
@@ -59,10 +60,10 @@ function buildServer(env: Env, clientIp: string): McpServer {
 
   async function call(method: "GET" | "POST", path: string, payload?: unknown): Promise<ToolResult> {
     if (overLimit(clientIp, perIp)) {
-      return fail("IntelliForm public demo limit reached for this hour. Contact ChemeNova (chemenova.com) for API access.");
+      return fail(`IntelliForm public tier limit reached (${perIp} tool calls per hour per client). Try again later.`);
     }
     const headers: Record<string, string> = {
-      "User-Agent": "intelliform-mcp/0.3",
+      "User-Agent": "intelliform-mcp/0.4",
       "Content-Type": "application/json",
       // Real end-user IP (from Cloudflare) so IntelliForm rate-limits per user, not per Worker
       "X-Forwarded-For": clientIp,
@@ -84,19 +85,21 @@ function buildServer(env: Env, clientIp: string): McpServer {
   }
 
   const server = new McpServer(
-    { name: "intelliform", title: "IntelliForm by ChemeNova", version: "0.3.1", websiteUrl: "https://chemenova.com/intelliform/free" },
+    { name: "intelliform", title: "IntelliForm by ChemeNova", version: "0.4.0", websiteUrl: "https://chemenova.com/intelliform/free" },
     {
       instructions:
-        "IntelliForm is ChemeNova's AI platform for green specialty chemical formulation. Use these tools to find " +
-        "cost / bio-based / performance trade-off formulations, predict molecular properties from SMILES, diagnose " +
-        "failed batches, simulate scale-up, and generate ISO 14067 carbon passports. Results come from IntelliForm's " +
-        "public tier; for production use, contact ChemeNova.",
+        "IntelliForm is ChemeNova's platform for green specialty chemical formulation. Its tools find " +
+        "cost / bio-based / performance trade-off formulations, design functional systems (emulsifiers, " +
+        "surfactants, thickeners), predict molecular properties from SMILES, diagnose failed batches, " +
+        "simulate manufacturing scale-up, and generate ISO 14067 product carbon footprints. Results are " +
+        "computed by IntelliForm's public API tier.",
     },
   );
 
   server.registerTool(
     "list_verticals",
-    { title: "List verticals", description: "List the industry verticals ChemeNova's IntelliForm formulates for.", inputSchema: z.object({}) },
+    { title: "List verticals", description: "List the industry verticals ChemeNova's IntelliForm formulates for.", annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      inputSchema: z.object({}) },
     async () => call("GET", "/api/v1/verticals"),
   );
 
@@ -107,10 +110,11 @@ function buildServer(env: Env, clientIp: string): McpServer {
       description:
         "Find Pareto-optimal green formulations with ChemeNova's IntelliForm NSGA-III optimizer, trading off cost (USD/kg), " +
         "bio-based content (%) and performance score (0-100) over IntelliForm's curated ingredient database. " +
-        "IMPORTANT: when the user wants a functional system (an emulsifier blend, a surfactant base, a thickener or " +
-        "preservative system, etc.), set target_function so every ingredient performs that function — without it the " +
-        "optimizer designs a generic finished-product blend under the vertical's function limits. Read the response " +
-        "'notes' (constraints applied) and prefer the 'recommended' (balanced) solution when presenting results.",
+        "With target_function set (e.g. emulsifier, surfactant, thickener), every ingredient in each blend performs " +
+        "that function, giving a functional system; without it, blends are finished-product formulations within the " +
+        "vertical's function limits. Returns the Pareto frontier, a balanced 'recommended' solution, eco scores, and " +
+        "'notes' listing the constraints applied.",
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       inputSchema: z.object({
         vertical,
         target_function: z
@@ -136,17 +140,20 @@ function buildServer(env: Env, clientIp: string): McpServer {
       }),
   );
 
-  server.registerTool(
-    "predict_molecule_properties",
-    {
-      title: "Predict molecule properties (QSAR)",
-      description:
-        "Predict biodegradability, ecotoxicity and performance for 1-10 molecules (SMILES) using IntelliForm's QSAR models (ChemeNova). " +
-        "May be unavailable on the public tier; if so, tell the user it is offered in IntelliForm's full platform.",
-      inputSchema: z.object({ smiles: z.array(z.string().min(1)).min(1).max(10) }),
-    },
-    async (a) => call("POST", "/api/v1/predict/qsar", { smiles: a.smiles }),
-  );
+  if (env.MCP_ENABLE_QSAR === "1") {
+    server.registerTool(
+      "predict_molecule_properties",
+      {
+        title: "Predict molecule properties (QSAR)",
+        description:
+          "Predict biodegradability, ecotoxicity and performance for 1-10 molecules (SMILES) using IntelliForm's QSAR models (ChemeNova). " +
+          "Returns an error when QSAR is disabled on the public API tier.",
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+        inputSchema: z.object({ smiles: z.array(z.string().min(1)).min(1).max(10) }),
+      },
+      async (a) => call("POST", "/api/v1/predict/qsar", { smiles: a.smiles }),
+    );
+  }
 
   server.registerTool(
     "diagnose_and_reformulate",
@@ -155,6 +162,7 @@ function buildServer(env: Env, clientIp: string): McpServer {
       description:
         "Diagnose a failed formulation and get corrective reformulation suggestions from IntelliForm's Closed-Loop " +
         "Reformulation Intelligence (ChemeNova). Use when a batch fails on viscosity, stability, pH, color, odor, certification or eco score.",
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       inputSchema: z.object({ blend, failure_type: z.enum(FAILURES), vertical }),
     },
     async (a) => call("POST", "/api/v1/reformulate", a),
@@ -166,9 +174,10 @@ function buildServer(env: Env, clientIp: string): McpServer {
       title: "Simulate manufacturing (Digital Twin)",
       description:
         "Simulate manufacturing a formulation with IntelliForm's Digital Twin (ChemeNova): process timeline, energy/CO2, " +
-        "yield and scale-up risks. Set compare_scales=true to compare lab, bench, pilot and production scales. Set " +
-        "manufacturing_process to what is being made: an emulsifier or surfactant blend itself is 'blending'; a cream, " +
-        "lotion, dressing or other finished emulsion is 'emulsification'.",
+        "yield and scale-up risks. compare_scales=true compares lab, bench, pilot and production scales. " +
+        "manufacturing_process selects the process template: 'blending' for emulsifier or surfactant concentrates, " +
+        "'emulsification' for finished emulsions such as creams, lotions and dressings.",
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       inputSchema: z.object({
         blend,
         batch_kg: z.number().positive().default(500),
@@ -187,10 +196,11 @@ function buildServer(env: Env, clientIp: string): McpServer {
     {
       title: "Generate carbon passport",
       description:
-        "Generate an ISO 14067-style carbon footprint passport for a formulation with ChemeNova's IntelliForm. " +
-        "Report total_pcf as the footprint (the net figure is illustrative only). The CBAM section applies only " +
-        "to goods in EU CBAM Annex I (cement, iron & steel, aluminium, fertilisers, electricity, hydrogen); pass " +
-        "cn_code when the product's EU customs code is known.",
+        "Generate an ISO 14067-style product carbon footprint (cradle-to-gate, kg CO2e per kg) for a formulation " +
+        "with ChemeNova's IntelliForm. total_pcf is the reportable footprint; avoided emissions are listed separately " +
+        "and the net figure is illustrative. The CBAM section states whether EU CBAM (Annex I) applies, based on " +
+        "cn_code when provided.",
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       inputSchema: z.object({
         blend,
         product_name: z.string().default("IntelliForm Formulation"),
@@ -208,6 +218,7 @@ function buildServer(env: Env, clientIp: string): McpServer {
     {
       title: "Look up ingredients (PubChem)",
       description: "Look up CAS number, SMILES and molecular weight for 1-30 ingredient names via IntelliForm's PubChem enrichment (ChemeNova).",
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
       inputSchema: z.object({ names: z.array(z.string().min(1)).min(1).max(30) }),
     },
     async (a) => call("POST", "/api/v1/pubchem/enrich", { names: a.names }),
