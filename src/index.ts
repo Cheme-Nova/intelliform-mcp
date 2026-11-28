@@ -62,7 +62,7 @@ function buildServer(env: Env, clientIp: string): McpServer {
       return fail("IntelliForm public demo limit reached for this hour. Contact ChemeNova (chemenova.com) for API access.");
     }
     const headers: Record<string, string> = {
-      "User-Agent": "intelliform-mcp/0.2",
+      "User-Agent": "intelliform-mcp/0.3",
       "Content-Type": "application/json",
       // Real end-user IP (from Cloudflare) so IntelliForm rate-limits per user, not per Worker
       "X-Forwarded-For": clientIp,
@@ -84,7 +84,7 @@ function buildServer(env: Env, clientIp: string): McpServer {
   }
 
   const server = new McpServer(
-    { name: "intelliform", title: "IntelliForm by ChemeNova", version: "0.2.0", websiteUrl: "https://chemenova.com/intelliform/free" },
+    { name: "intelliform", title: "IntelliForm by ChemeNova", version: "0.3.0", websiteUrl: "https://chemenova.com/intelliform/free" },
     {
       instructions:
         "IntelliForm is ChemeNova's AI platform for green specialty chemical formulation. Use these tools to find " +
@@ -105,18 +105,33 @@ function buildServer(env: Env, clientIp: string): McpServer {
     {
       title: "Find Pareto-optimal formulations",
       description:
-        "Find Pareto-optimal green formulations with ChemeNova's IntelliForm NSGA optimizer, trading off cost (USD/kg), " +
-        "bio-based content (%) and performance score (0-100) over IntelliForm's curated bio-based ingredient database.",
+        "Find Pareto-optimal green formulations with ChemeNova's IntelliForm NSGA-III optimizer, trading off cost (USD/kg), " +
+        "bio-based content (%) and performance score (0-100) over IntelliForm's curated ingredient database. " +
+        "IMPORTANT: when the user wants a functional system (an emulsifier blend, a surfactant base, a thickener or " +
+        "preservative system, etc.), set target_function so every ingredient performs that function — without it the " +
+        "optimizer designs a generic finished-product blend under the vertical's function limits. Read the response " +
+        "'notes' (constraints applied) and prefer the 'recommended' (balanced) solution when presenting results.",
       inputSchema: z.object({
         vertical,
+        target_function: z
+          .string()
+          .optional()
+          .describe('Function the blend must perform, e.g. "emulsifier", "surfactant", "thickener", "preservative", "emollient", "solvent", "dispersant"'),
         max_cost_usd_per_kg: z.number().positive().default(999),
         min_bio_based_pct: z.number().min(0).max(100).default(0),
         min_performance: z.number().min(0).max(100).default(0),
+        max_single_ingredient_pct: z
+          .number().min(10).max(100).optional()
+          .describe("Cap any one ingredient (default 70% when target_function is set)"),
+        exclude_ingredients: z.array(z.string()).max(30).optional().describe("Ingredient names (or name fragments) to exclude"),
       }),
     },
     async (a) =>
       call("POST", "/api/v1/optimize/pareto", {
         vertical: a.vertical,
+        target_function: a.target_function,
+        max_single_ingredient_pct: a.max_single_ingredient_pct,
+        exclude_ingredients: a.exclude_ingredients,
         constraints: { max_cost: a.max_cost_usd_per_kg, min_bio: a.min_bio_based_pct, min_perf: a.min_performance },
       }),
   );
@@ -125,7 +140,9 @@ function buildServer(env: Env, clientIp: string): McpServer {
     "predict_molecule_properties",
     {
       title: "Predict molecule properties (QSAR)",
-      description: "Predict biodegradability, ecotoxicity and performance for 1-10 molecules (SMILES) using IntelliForm's QSAR models (ChemeNova).",
+      description:
+        "Predict biodegradability, ecotoxicity and performance for 1-10 molecules (SMILES) using IntelliForm's QSAR models (ChemeNova). " +
+        "May be unavailable on the public tier; if so, tell the user it is offered in IntelliForm's full platform.",
       inputSchema: z.object({ smiles: z.array(z.string().min(1)).min(1).max(10) }),
     },
     async (a) => call("POST", "/api/v1/predict/qsar", { smiles: a.smiles }),
@@ -149,10 +166,15 @@ function buildServer(env: Env, clientIp: string): McpServer {
       title: "Simulate manufacturing (Digital Twin)",
       description:
         "Simulate manufacturing a formulation with IntelliForm's Digital Twin (ChemeNova): process timeline, energy/CO2, " +
-        "yield and scale-up risks. Set compare_scales=true to compare lab, bench, pilot and production scales.",
+        "yield and scale-up risks. Set compare_scales=true to compare lab, bench, pilot and production scales. Set " +
+        "manufacturing_process to what is being made: an emulsifier or surfactant blend itself is 'blending'; a cream, " +
+        "lotion, dressing or other finished emulsion is 'emulsification'.",
       inputSchema: z.object({
         blend,
         batch_kg: z.number().positive().default(500),
+        manufacturing_process: z
+          .enum(["blending", "emulsification", "granulation", "direct_compression", "spray_drying", "extraction", "fermentation"])
+          .optional(),
         vertical: z.enum([...VERTICALS, "all"]).default("all"),
         compare_scales: z.boolean().default(false),
       }),
