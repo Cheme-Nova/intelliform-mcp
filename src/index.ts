@@ -84,7 +84,7 @@ function buildServer(env: Env, clientIp: string): McpServer {
   }
 
   const server = new McpServer(
-    { name: "intelliform", title: "IntelliForm by ChemeNova", version: "0.3.0", websiteUrl: "https://chemenova.com/intelliform/free" },
+    { name: "intelliform", title: "IntelliForm by ChemeNova", version: "0.3.1", websiteUrl: "https://chemenova.com/intelliform/free" },
     {
       instructions:
         "IntelliForm is ChemeNova's AI platform for green specialty chemical formulation. Use these tools to find " +
@@ -186,11 +186,18 @@ function buildServer(env: Env, clientIp: string): McpServer {
     "generate_carbon_passport",
     {
       title: "Generate carbon passport",
-      description: "Generate an ISO 14067-style carbon footprint passport for a formulation with ChemeNova's IntelliForm.",
+      description:
+        "Generate an ISO 14067-style carbon footprint passport for a formulation with ChemeNova's IntelliForm. " +
+        "Report total_pcf as the footprint (the net figure is illustrative only). The CBAM section applies only " +
+        "to goods in EU CBAM Annex I (cement, iron & steel, aluminium, fertilisers, electricity, hydrogen); pass " +
+        "cn_code when the product's EU customs code is known.",
       inputSchema: z.object({
         blend,
         product_name: z.string().default("IntelliForm Formulation"),
         batch_kg: z.number().positive().default(500),
+        cn_code: z.string().max(20).optional().describe("EU Combined Nomenclature code, e.g. '3102 30' — determines CBAM scope"),
+        production_site: z.string().max(120).optional(),
+        production_country: z.string().max(60).optional(),
       }),
     },
     async (a) => call("POST", "/api/v1/export/carbon-passport", a),
