@@ -45,4 +45,4 @@ npm run deploy     # Cloudflare Workers
 ```
 Publishing to the MCP Registry: Actions → "Publish to MCP Registry" → Run workflow.
 
-<!-- mcp-name: io.github.Cheme-Nova/intelliform -->
+<!-- mcp-name: com.chemenova/intelliform -->
