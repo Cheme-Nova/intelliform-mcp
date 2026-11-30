@@ -33,7 +33,7 @@ const FAILURES = ["viscosity", "stability", "pH", "color", "odor", "certificatio
 const vertical = z.enum(VERTICALS).describe("IntelliForm industry vertical");
 const blend = z
   .record(z.string(), z.number())
-  .describe("Formulation as ingredient name -> amount, as returned by find_pareto_formulations");
+  .describe("Formulation as ingredient name -> amount (percent or parts by weight), e.g. {\"Lecithin\": 15, \"SSL\": 8}");
 
 // ── best-effort per-IP limiter (per isolate; IntelliForm enforces its own limits too) ──
 const calls = new Map<string, number[]>();
@@ -86,7 +86,7 @@ function buildServer(env: Env, clientIp: string): McpServer {
   }
 
   const server = new McpServer(
-    { name: "intelliform", title: "IntelliForm by ChemeNova", version: "0.4.0", websiteUrl: "https://chemenova.com/intelliform/free" },
+    { name: "intelliform", title: "IntelliForm by ChemeNova", version: "0.4.1", websiteUrl: "https://chemenova.com/intelliform/free" },
     {
       instructions:
         "IntelliForm is ChemeNova's platform for green specialty chemical formulation. Its tools find " +
@@ -124,9 +124,9 @@ function buildServer(env: Env, clientIp: string): McpServer {
           .string()
           .optional()
           .describe('Function the blend must perform, e.g. "emulsifier", "surfactant", "thickener", "preservative", "emollient", "solvent", "dispersant"'),
-        max_cost_usd_per_kg: z.number().positive().default(999),
-        min_bio_based_pct: z.number().min(0).max(100).default(0),
-        min_performance: z.number().min(0).max(100).default(0),
+        max_cost_usd_per_kg: z.number().positive().default(999).describe("Maximum blend cost in USD per kg"),
+        min_bio_based_pct: z.number().min(0).max(100).default(0).describe("Minimum bio-based content of the blend, 0-100%"),
+        min_performance: z.number().min(0).max(100).default(0).describe("Minimum performance score, 0-100"),
         max_single_ingredient_pct: z
           .number().min(10).max(100).optional()
           .describe("Cap any one ingredient (default 70% when target_function is set)"),
@@ -185,12 +185,13 @@ function buildServer(env: Env, clientIp: string): McpServer {
       annotations: { title: "Simulate manufacturing (Digital Twin)", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       inputSchema: z.object({
         blend,
-        batch_kg: z.number().positive().default(500),
+        batch_kg: z.number().positive().default(500).describe("Batch size in kg"),
         manufacturing_process: z
           .enum(["blending", "emulsification", "granulation", "direct_compression", "spray_drying", "extraction", "fermentation"])
-          .optional(),
-        vertical: z.enum([...VERTICALS, "all"]).default("all"),
-        compare_scales: z.boolean().default(false),
+          .optional()
+          .describe("Process template; inferred from the vertical when omitted"),
+        vertical: z.enum([...VERTICALS, "all"]).default("all").describe("Industry vertical, or 'all'"),
+        compare_scales: z.boolean().default(false).describe("Also compare lab, bench, pilot and production scales"),
       }),
     },
     async (a) => call("POST", "/api/v1/digital-twin/simulate", a),
@@ -208,11 +209,11 @@ function buildServer(env: Env, clientIp: string): McpServer {
       annotations: { title: "Generate carbon passport", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       inputSchema: z.object({
         blend,
-        product_name: z.string().default("IntelliForm Formulation"),
-        batch_kg: z.number().positive().default(500),
+        product_name: z.string().default("IntelliForm Formulation").describe("Product name shown on the passport"),
+        batch_kg: z.number().positive().default(500).describe("Batch size in kg"),
         cn_code: z.string().max(20).optional().describe("EU Combined Nomenclature code, e.g. '3102 30' — determines CBAM scope"),
-        production_site: z.string().max(120).optional(),
-        production_country: z.string().max(60).optional(),
+        production_site: z.string().max(120).optional().describe("Manufacturing site name or city"),
+        production_country: z.string().max(60).optional().describe("Country of production, e.g. 'India' or 'US'"),
       }),
     },
     async (a) => call("POST", "/api/v1/export/carbon-passport", a),
@@ -224,7 +225,7 @@ function buildServer(env: Env, clientIp: string): McpServer {
       title: "Look up ingredients (PubChem)",
       description: "Look up CAS number, SMILES and molecular weight for 1-30 ingredient names via IntelliForm's PubChem enrichment (ChemeNova).",
       annotations: { title: "Look up ingredients (PubChem)", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-      inputSchema: z.object({ names: z.array(z.string().min(1)).min(1).max(30) }),
+      inputSchema: z.object({ names: z.array(z.string().min(1)).min(1).max(30).describe("Ingredient names, e.g. [\"glycerol\", \"soy lecithin\"]") }),
     },
     async (a) => call("POST", "/api/v1/pubchem/enrich", { names: a.names }),
   );
