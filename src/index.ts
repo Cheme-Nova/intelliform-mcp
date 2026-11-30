@@ -98,7 +98,7 @@ function buildServer(env: Env, clientIp: string): McpServer {
 
   server.registerTool(
     "list_verticals",
-    { title: "List verticals", description: "List the industry verticals ChemeNova's IntelliForm formulates for.", annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    { title: "List verticals", description: "List the industry verticals ChemeNova's IntelliForm formulates for.", annotations: { title: "List verticals", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       inputSchema: z.object({}) },
     async () => call("GET", "/api/v1/verticals"),
   );
@@ -114,7 +114,7 @@ function buildServer(env: Env, clientIp: string): McpServer {
         "that function, giving a functional system; without it, blends are finished-product formulations within the " +
         "vertical's function limits. Returns the Pareto frontier, a balanced 'recommended' solution, eco scores, and " +
         "'notes' listing the constraints applied.",
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: { title: "Find Pareto-optimal formulations", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       inputSchema: z.object({
         vertical,
         target_function: z
@@ -148,7 +148,7 @@ function buildServer(env: Env, clientIp: string): McpServer {
         description:
           "Predict biodegradability, ecotoxicity and performance for 1-10 molecules (SMILES) using IntelliForm's QSAR models (ChemeNova). " +
           "Returns an error when QSAR is disabled on the public API tier.",
-        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+        annotations: { title: "Predict molecule properties (QSAR)", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
         inputSchema: z.object({ smiles: z.array(z.string().min(1)).min(1).max(10) }),
       },
       async (a) => call("POST", "/api/v1/predict/qsar", { smiles: a.smiles }),
@@ -161,8 +161,8 @@ function buildServer(env: Env, clientIp: string): McpServer {
       title: "Diagnose & reformulate a failed batch",
       description:
         "Diagnose a failed formulation and get corrective reformulation suggestions from IntelliForm's Closed-Loop " +
-        "Reformulation Intelligence (ChemeNova). Use when a batch fails on viscosity, stability, pH, color, odor, certification or eco score.",
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+        "Reformulation Intelligence (ChemeNova). Covers failures in viscosity, stability, pH, color, odor, certification and eco score.",
+      annotations: { title: "Diagnose & reformulate a failed batch", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       inputSchema: z.object({ blend, failure_type: z.enum(FAILURES), vertical }),
     },
     async (a) => call("POST", "/api/v1/reformulate", a),
@@ -177,7 +177,7 @@ function buildServer(env: Env, clientIp: string): McpServer {
         "yield and scale-up risks. compare_scales=true compares lab, bench, pilot and production scales. " +
         "manufacturing_process selects the process template: 'blending' for emulsifier or surfactant concentrates, " +
         "'emulsification' for finished emulsions such as creams, lotions and dressings.",
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: { title: "Simulate manufacturing (Digital Twin)", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       inputSchema: z.object({
         blend,
         batch_kg: z.number().positive().default(500),
@@ -200,7 +200,7 @@ function buildServer(env: Env, clientIp: string): McpServer {
         "with ChemeNova's IntelliForm. total_pcf is the reportable footprint; avoided emissions are listed separately " +
         "and the net figure is illustrative. The CBAM section states whether EU CBAM (Annex I) applies, based on " +
         "cn_code when provided.",
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: { title: "Generate carbon passport", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       inputSchema: z.object({
         blend,
         product_name: z.string().default("IntelliForm Formulation"),
@@ -218,7 +218,7 @@ function buildServer(env: Env, clientIp: string): McpServer {
     {
       title: "Look up ingredients (PubChem)",
       description: "Look up CAS number, SMILES and molecular weight for 1-30 ingredient names via IntelliForm's PubChem enrichment (ChemeNova).",
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      annotations: { title: "Look up ingredients (PubChem)", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
       inputSchema: z.object({ names: z.array(z.string().min(1)).min(1).max(30) }),
     },
     async (a) => call("POST", "/api/v1/pubchem/enrich", { names: a.names }),
