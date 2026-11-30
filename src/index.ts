@@ -20,6 +20,7 @@ export interface Env {
   MCP_ALLOWED_HOSTS?: string; // comma-separated, e.g. "intelliform-mcp.<you>.workers.dev"
   MCP_PER_IP_HOURLY?: string; // best-effort per-IP tool-call cap
   MCP_ENABLE_QSAR?: string; // "1" to expose predict_molecule_properties (needs ~1.2 GB on the API host)
+  MCP_ENABLE_DIAGNOSE?: string; // "1" to expose diagnose_and_reformulate once its rules return concrete fixes
 }
 
 const MAX_CHARS = 20_000;
@@ -155,18 +156,20 @@ function buildServer(env: Env, clientIp: string): McpServer {
     );
   }
 
-  server.registerTool(
-    "diagnose_and_reformulate",
-    {
-      title: "Diagnose & reformulate a failed batch",
-      description:
-        "Diagnose a failed formulation and get corrective reformulation suggestions from IntelliForm's Closed-Loop " +
-        "Reformulation Intelligence (ChemeNova). Covers failures in viscosity, stability, pH, color, odor, certification and eco score.",
-      annotations: { title: "Diagnose & reformulate a failed batch", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-      inputSchema: z.object({ blend, failure_type: z.enum(FAILURES), vertical }),
-    },
-    async (a) => call("POST", "/api/v1/reformulate", a),
-  );
+  if (env.MCP_ENABLE_DIAGNOSE === "1") {
+    server.registerTool(
+      "diagnose_and_reformulate",
+      {
+        title: "Diagnose & reformulate a failed batch",
+        description:
+          "Diagnose a failed formulation and get corrective reformulation suggestions from IntelliForm's Closed-Loop " +
+          "Reformulation Intelligence (ChemeNova). Covers failures in viscosity, stability, pH, color, odor, certification and eco score.",
+        annotations: { title: "Diagnose & reformulate a failed batch", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+        inputSchema: z.object({ blend, failure_type: z.enum(FAILURES), vertical }),
+      },
+      async (a) => call("POST", "/api/v1/reformulate", a),
+    );
+  }
 
   server.registerTool(
     "simulate_manufacturing",

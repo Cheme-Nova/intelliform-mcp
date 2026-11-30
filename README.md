@@ -16,7 +16,6 @@ All tools are read-only (`readOnlyHint: true`). None of them create, change or d
 | `find_pareto_formulations` | NSGA-III Pareto frontier over cost, bio-based content and performance. With `target_function` set, every ingredient performs that function. Includes eco scores, a balanced recommendation, and notes on the constraints applied. |
 | `simulate_manufacturing` | Digital twin: process steps, cycle time, yield, energy/CO₂ and scale-up risks, from lab to production scale. |
 | `generate_carbon_passport` | ISO 14067-style cradle-to-gate footprint (kg CO₂e/kg) split into Scopes 1/2/3, with an EU CBAM applicability check by CN code. |
-| `diagnose_and_reformulate` | Root cause and corrective reformulation for failed batches (viscosity, stability, pH, colour, odour, certification, eco score). |
 | `lookup_ingredients` | CAS, SMILES and molecular weight via PubChem. |
 | `list_verticals` | Supported industries: personal care, food, industrial, agricultural, pharmaceutical, fabric & laundry, paint & coatings. |
 
