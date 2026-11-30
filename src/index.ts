@@ -91,9 +91,11 @@ function buildServer(env: Env, clientIp: string): McpServer {
       instructions:
         "IntelliForm is ChemeNova's platform for green specialty chemical formulation. Its tools find " +
         "cost / bio-based / performance trade-off formulations, design functional systems (emulsifiers, " +
-        "surfactants, thickeners), predict molecular properties from SMILES, diagnose failed batches, " +
-        "simulate manufacturing scale-up, and generate ISO 14067 product carbon footprints. Results are " +
-        "computed by IntelliForm's public API tier.",
+        "surfactants, thickeners), " +
+        (env.MCP_ENABLE_QSAR === "1" ? "predict molecular properties from SMILES, " : "") +
+        (env.MCP_ENABLE_DIAGNOSE === "1" ? "diagnose failed batches, " : "") +
+        "look up ingredient identifiers, simulate manufacturing scale-up, and generate ISO 14067 product " +
+        "carbon footprints. Results are computed by IntelliForm's public API tier.",
     },
   );
 
