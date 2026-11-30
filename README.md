@@ -6,8 +6,6 @@ One request can design a functional system (an emulsifier, surfactant base or th
 
 **Endpoint:** `https://intelliform-mcp.chemenova.workers.dev/mcp` (Streamable HTTP · no sign-in · read-only tools)
 
-**[➕ Add to Claude in one click](https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=IntelliForm&connectorUrl=https%3A%2F%2Fintelliform-mcp.chemenova.workers.dev%2Fmcp)**
-
 ## Tools
 All tools are read-only (`readOnlyHint: true`). None of them create, change or delete data.
 
@@ -25,9 +23,13 @@ All tools are read-only (`readOnlyHint: true`). None of them create, change or d
 Result: mono/diglycerides 66% · lecithin 15% · SSL 8% at $3.96/kg and 82.7% bio-based. The 200 kg pilot batch runs 1.7 h at 97% yield. Footprint: 1.75 kg CO₂e/kg (grade A, 93% from raw materials); CBAM not applicable.
 
 ## Connect
-- **Claude:** use the one-click link above, or go to Settings → Connectors → Add custom connector and paste the endpoint.
-- **Claude Code:** `claude mcp add --transport http intelliform https://intelliform-mcp.chemenova.workers.dev/mcp`
-- **Cursor:** add `{"mcpServers":{"intelliform":{"url":"https://intelliform-mcp.chemenova.workers.dev/mcp"}}}` to `.cursor/mcp.json`
+Works with any MCP client. Point it at the endpoint above.
+- **ChatGPT:** turn on Developer mode, then create an app for a remote MCP server with the endpoint and no authentication ([guide](https://developers.openai.com/api/docs/guides/developer-mode)).
+- **Claude:** [add the connector in one click](https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=IntelliForm&connectorUrl=https%3A%2F%2Fintelliform-mcp.chemenova.workers.dev%2Fmcp), or Settings → Connectors → Add custom connector.
+- **Cursor / Windsurf / Gemini CLI:** `{"mcpServers":{"intelliform":{"url":"https://intelliform-mcp.chemenova.workers.dev/mcp"}}}` (Windsurf: `serverUrl`, Gemini CLI: `httpUrl`)
+- **VS Code (Copilot):** `{"servers":{"intelliform":{"type":"http","url":"https://intelliform-mcp.chemenova.workers.dev/mcp"}}}` in `.vscode/mcp.json`
+- **CLI:** `claude mcp add --transport http intelliform https://intelliform-mcp.chemenova.workers.dev/mcp` · `codex mcp add intelliform --url https://intelliform-mcp.chemenova.workers.dev/mcp`
+- **OpenAI Responses API:** tool `{"type":"mcp","server_label":"intelliform","server_url":"https://intelliform-mcp.chemenova.workers.dev/mcp"}`; the Anthropic Messages API takes the same URL via its MCP connector.
 
 ## Limits and accuracy
 - Public tier: 30 tool calls per hour per client. The first call after a quiet period can take up to about a minute.
