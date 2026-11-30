@@ -1,5 +1,7 @@
 # IntelliForm MCP Server
 
+[![mcptry](https://mcptry.com/badge/com.chemenova/intelliform)](https://mcptry.com/servers/com.chemenova/intelliform)
+
 **ChemeNova's IntelliForm green-formulation platform, callable by any AI agent** (Claude, ChatGPT, Cursor and other MCP clients).
 
 One request can design a functional system (an emulsifier, surfactant base or thickener), simulate its manufacturing scale-up, and produce an ISO 14067 product carbon footprint, all computed on IntelliForm.
