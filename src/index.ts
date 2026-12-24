@@ -86,7 +86,7 @@ function buildServer(env: Env, clientIp: string): McpServer {
   }
 
   const server = new McpServer(
-    { name: "intelliform", title: "IntelliForm by ChemeNova", version: "0.4.1", websiteUrl: "https://chemenova.com/intelliform/free" },
+    { name: "intelliform", title: "IntelliForm by ChemeNova", version: "0.4.2", websiteUrl: "https://chemenova.com/intelliform/free" },
     {
       instructions:
         "IntelliForm is ChemeNova's platform for green specialty chemical formulation. Its tools find " +
@@ -114,8 +114,9 @@ function buildServer(env: Env, clientIp: string): McpServer {
         "Find Pareto-optimal green formulations with ChemeNova's IntelliForm NSGA-III optimizer, trading off cost (USD/kg), " +
         "bio-based content (%) and performance score (0-100) over IntelliForm's curated ingredient database. " +
         "With target_function set (e.g. emulsifier, surfactant, thickener), every ingredient in each blend performs " +
-        "that function, giving a functional system; without it, blends are finished-product formulations within the " +
-        "vertical's function limits. Returns the Pareto frontier, a balanced 'recommended' solution, eco scores, and " +
+        "that function, giving a functional system. With product_template set (e.g. rinse_off_conditioner), every " +
+        "blend is a complete product inside that template's phases (water, actives, preservative, pH adjuster, ...). " +
+        "Without either, blends are finished-product formulations within the vertical's function limits. Returns the Pareto frontier, a balanced 'recommended' solution, eco scores, and " +
         "'notes' listing the constraints applied.",
       annotations: { title: "Find Pareto-optimal formulations", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       inputSchema: z.object({
@@ -124,6 +125,14 @@ function buildServer(env: Env, clientIp: string): McpServer {
           .string()
           .optional()
           .describe('Function the blend must perform, e.g. "emulsifier", "surfactant", "thickener", "preservative", "emollient", "solvent", "dispersant"'),
+        product_template: z
+          .string()
+          .optional()
+          .describe(
+            "Finished-product template to build inside, e.g. personal_care: ow_cream, ow_lotion, sulfate_free_shampoo, " +
+            "rinse_off_conditioner; industrial: hd_degreaser, hard_surface_cleaner; fabric_laundry: laundry_liquid. " +
+            "Each solution then includes function_coverage and phase_breakdown. Cannot be combined with target_function.",
+          ),
         max_cost_usd_per_kg: z.number().positive().default(999).describe("Maximum blend cost in USD per kg"),
         min_bio_based_pct: z.number().min(0).max(100).default(0).describe("Minimum bio-based content of the blend, 0-100%"),
         min_performance: z.number().min(0).max(100).default(0).describe("Minimum performance score, 0-100"),
@@ -133,14 +142,19 @@ function buildServer(env: Env, clientIp: string): McpServer {
         exclude_ingredients: z.array(z.string()).max(30).optional().describe("Ingredient names (or name fragments) to exclude"),
       }),
     },
-    async (a) =>
-      call("POST", "/api/v1/optimize/pareto", {
+    async (a) => {
+      if (a.product_template && a.target_function) {
+        return fail("Use product_template or target_function, not both: a template builds a complete product, target_function a functional system.");
+      }
+      return call("POST", "/api/v1/optimize/pareto", {
         vertical: a.vertical,
         target_function: a.target_function,
+        product_template: a.product_template,
         max_single_ingredient_pct: a.max_single_ingredient_pct,
         exclude_ingredients: a.exclude_ingredients,
         constraints: { max_cost: a.max_cost_usd_per_kg, min_bio: a.min_bio_based_pct, min_perf: a.min_performance },
-      }),
+      });
+    },
   );
 
   if (env.MCP_ENABLE_QSAR === "1") {

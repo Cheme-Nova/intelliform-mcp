@@ -3,7 +3,7 @@
   "name": "com.chemenova/intelliform",
   "title": "IntelliForm by ChemeNova",
   "description": "Green chemical formulation: Pareto optimization, digital twin scale-up, ISO 14067 carbon footprints.",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "websiteUrl": "https://chemenova.com/intelliform/mcp",
   "remotes": [
     {
