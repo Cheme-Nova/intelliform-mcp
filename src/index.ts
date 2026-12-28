@@ -160,7 +160,7 @@ function buildServer(env: Env, clientIp: string): McpServer {
       return fail(`IntelliForm public tier limit reached (${perIp} tool calls per hour per client). Try again later.`);
     }
     const headers: Record<string, string> = {
-      "User-Agent": "intelliform-mcp/0.5.2",
+      "User-Agent": "intelliform-mcp/0.6.0",
       "Content-Type": "application/json",
       // Real end-user IP (from Cloudflare) so IntelliForm rate-limits per user, not per Worker
       "X-Forwarded-For": clientIp,
@@ -182,7 +182,7 @@ function buildServer(env: Env, clientIp: string): McpServer {
   }
 
   const server = new McpServer(
-    { name: "intelliform", title: "IntelliForm by ChemeNova", version: "0.5.2", websiteUrl: "https://chemenova.com/intelliform/free" },
+    { name: "intelliform", title: "IntelliForm by ChemeNova", version: "0.6.0", websiteUrl: "https://chemenova.com/intelliform/free" },
     {
       instructions:
         "IntelliForm is ChemeNova's platform for green specialty chemical formulation. Its tools find " +
@@ -191,7 +191,8 @@ function buildServer(env: Env, clientIp: string): McpServer {
         "surfactants, thickeners), " +
         (env.MCP_ENABLE_QSAR === "1" ? "predict molecular properties from SMILES, " : "") +
         (env.MCP_ENABLE_DIAGNOSE === "1" ? "diagnose failed batches, " : "") +
-        "look up ingredient identifiers, simulate manufacturing scale-up, and generate ISO 14067 product " +
+        "look up ingredient identifiers, price a formulation from ChemeNova's supplier network, simulate " +
+        "manufacturing scale-up, and generate ISO 14067 product " +
         "carbon footprints. Results are computed by IntelliForm's public API tier.",
     },
   );
@@ -392,6 +393,47 @@ function buildServer(env: Env, clientIp: string): McpServer {
       }),
     },
     async (a) => call("POST", "/api/v1/export/carbon-passport", a),
+  );
+
+  server.registerTool(
+    "get_supplier_pricing",
+    {
+      title: "Get supplier pricing",
+      description:
+        "Price a formulation from ChemeNova's supplier network. For each ingredient, returns the lowest in-stock " +
+        "price listed by an approved ChemeNova supplier, with that supplier's name, lead time, MOQ, the number of " +
+        "suppliers listing it and the price spread. Ingredients nobody lists fall back to IntelliForm's reference " +
+        "price (source 'db_static'); names IntelliForm doesn't recognise come back as 'unpriced'. Supplier prices are what suppliers have listed, not quotes; confirm with the supplier.",
+      annotations: { title: "Get supplier pricing", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      inputSchema: z.object({ blend }),
+    },
+    async (a) =>
+      call("POST", "/api/v1/supply-chain/pricing", { blend: a.blend }, (d: any) => {
+        const rows = (Array.isArray(d?.pricing) ? d.pricing : []).map((r: any) => {
+          // IntelliForm returns 0 when it has no price at all; report that as unpriced, never as $0/kg
+          const unpriced = r.source !== "supplier_listing" && !(Number(r.best_price_per_kg) > 0);
+          return { ...r, source: unpriced ? "unpriced" : r.source, best_price_per_kg: unpriced ? null : r.best_price_per_kg };
+        });
+        const listed = rows.filter((r: any) => r.source === "supplier_listing").length;
+        const unpriced = rows.filter((r: any) => r.source === "unpriced").map((r: any) => r.ingredient);
+        return {
+          pricing: rows.map((r: any) => ({
+            ingredient: r.ingredient,
+            pct: r.pct,
+            price_per_kg: r.best_price_per_kg,
+            source: r.source,
+            supplier: r.best_supplier ?? null,
+            lead_time_days: r.lead_time_days ?? null,
+            moq_kg: r.moq_kg ?? null,
+            n_suppliers: r.n_suppliers,
+            price_spread_pct: r.price_spread_pct ?? null,
+          })),
+          summary:
+            `${listed} of ${rows.length} ingredients priced from supplier listings, ` +
+            `${rows.length - listed - unpriced.length} from IntelliForm reference prices` +
+            (unpriced.length ? `; no price found for ${unpriced.join(", ")} (try lookup_ingredients or the name IntelliForm uses).` : "."),
+        };
+      }),
   );
 
   server.registerTool(

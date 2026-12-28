@@ -17,6 +17,7 @@ All tools are read-only (`readOnlyHint: true`). None of them create, change or d
 | `list_product_templates` | The 22 finished-product templates (creams, shampoo, degreasers, laundry, ag adjuvants, paints, oral syrup, beverages, ...) with their phase ranges. |
 | `simulate_manufacturing` | Digital twin: process steps, cycle time, yield, energy/CO₂ and scale-up risks, from lab to production scale. |
 | `generate_carbon_passport` | ISO 14067-style cradle-to-gate footprint (kg CO₂e/kg) split into Scopes 1/2/3, with an EU CBAM applicability check by CN code. |
+| `get_supplier_pricing` | Prices a formulation from ChemeNova's supplier network: lowest in-stock listed price per ingredient, with supplier, lead time, MOQ, supplier count and price spread. Unlisted ingredients fall back to IntelliForm reference prices. |
 | `lookup_ingredients` | CAS, SMILES and molecular weight via PubChem. |
 | `list_verticals` | Supported industries: personal care, food, industrial, agricultural, pharmaceutical, fabric & laundry, paint & coatings. |
 
