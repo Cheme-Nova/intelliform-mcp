@@ -160,7 +160,7 @@ function buildServer(env: Env, clientIp: string): McpServer {
       return fail(`IntelliForm public tier limit reached (${perIp} tool calls per hour per client). Try again later.`);
     }
     const headers: Record<string, string> = {
-      "User-Agent": "intelliform-mcp/0.5.1",
+      "User-Agent": "intelliform-mcp/0.5.2",
       "Content-Type": "application/json",
       // Real end-user IP (from Cloudflare) so IntelliForm rate-limits per user, not per Worker
       "X-Forwarded-For": clientIp,
@@ -182,7 +182,7 @@ function buildServer(env: Env, clientIp: string): McpServer {
   }
 
   const server = new McpServer(
-    { name: "intelliform", title: "IntelliForm by ChemeNova", version: "0.5.1", websiteUrl: "https://chemenova.com/intelliform/free" },
+    { name: "intelliform", title: "IntelliForm by ChemeNova", version: "0.5.2", websiteUrl: "https://chemenova.com/intelliform/free" },
     {
       instructions:
         "IntelliForm is ChemeNova's platform for green specialty chemical formulation. Its tools find " +
@@ -255,6 +255,9 @@ function buildServer(env: Env, clientIp: string): McpServer {
         exclude_pfas: z
           .boolean().default(true)
           .describe("Drop ingredients that screen as possible PFAS (OECD definition: a fully fluorinated CF3/CF2 carbon), e.g. fluorosurfactants and PTFE. Default true; set false to allow them, labelled as possible_pfas."),
+        exclude_ethanolamines: z
+          .boolean().default(false)
+          .describe("Drop the ethanolamine family (MEA, DEA, TEA, MDEA and derivatives such as cocamide DEA), which clean-beauty retail standards commonly prohibit"),
         surfactant_synergy: z
           .boolean().default(false)
           .describe("Credit synergistic surfactant pairs (regular-solution theory) in the performance score; exact solver only"),
@@ -284,6 +287,7 @@ function buildServer(env: Env, clientIp: string): McpServer {
           exclude_ingredients: a.exclude_ingredients,
           exclude_ethoxylates: a.exclude_ethoxylates,
           exclude_pfas: a.exclude_pfas,
+          exclude_ethanolamines: a.exclude_ethanolamines,
           require_complete_product: a.require_complete_product,
           solver: a.solver,
           surfactant_synergy: a.surfactant_synergy,
