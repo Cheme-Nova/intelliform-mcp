@@ -3,7 +3,7 @@
   "name": "com.chemenova/intelliform",
   "title": "IntelliForm by ChemeNova",
   "description": "Green formulation: exact Pareto optimizer, 22 product templates, scale-up twin, ISO 14067 PCFs.",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "websiteUrl": "https://chemenova.com/intelliform/mcp",
   "remotes": [
     {

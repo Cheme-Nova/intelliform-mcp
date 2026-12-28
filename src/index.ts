@@ -79,6 +79,7 @@ function compactSolution(s: Sol, detail: "summary" | "full"): Sol {
     safety: summarizeSafety(s.safety),
   };
   if (s.synergy_bonus != null) out.synergy_bonus = s.synergy_bonus;
+  if (Array.isArray(s.pfas) && s.pfas.length) out.possible_pfas = s.pfas;
   if (detail === "full") {
     if (s.function_coverage) out.function_coverage = s.function_coverage;
     if (s.phase_breakdown) out.phase_breakdown = s.phase_breakdown;
@@ -159,7 +160,7 @@ function buildServer(env: Env, clientIp: string): McpServer {
       return fail(`IntelliForm public tier limit reached (${perIp} tool calls per hour per client). Try again later.`);
     }
     const headers: Record<string, string> = {
-      "User-Agent": "intelliform-mcp/0.5",
+      "User-Agent": "intelliform-mcp/0.5.1",
       "Content-Type": "application/json",
       // Real end-user IP (from Cloudflare) so IntelliForm rate-limits per user, not per Worker
       "X-Forwarded-For": clientIp,
@@ -181,7 +182,7 @@ function buildServer(env: Env, clientIp: string): McpServer {
   }
 
   const server = new McpServer(
-    { name: "intelliform", title: "IntelliForm by ChemeNova", version: "0.5.0", websiteUrl: "https://chemenova.com/intelliform/free" },
+    { name: "intelliform", title: "IntelliForm by ChemeNova", version: "0.5.1", websiteUrl: "https://chemenova.com/intelliform/free" },
     {
       instructions:
         "IntelliForm is ChemeNova's platform for green specialty chemical formulation. Its tools find " +
@@ -218,6 +219,7 @@ function buildServer(env: Env, clientIp: string): McpServer {
         "require_complete_product=false for raw ingredient blends. Returns the balanced 'recommended' solution " +
         "(TOPSIS) in full, the frontier (detail='summary' by default: metrics, blend and safety per solution), " +
         "'notes' listing the constraints applied, and 'provenance' (solver, versions, seed, limits). " +
+        "Possible PFAS are excluded by default; any allowed with exclude_pfas=false are listed per solution as possible_pfas. " +
         "Call list_product_templates to see every template and its phase ranges.",
       annotations: { title: "Find Pareto-optimal formulations", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       inputSchema: z.object({
@@ -250,6 +252,9 @@ function buildServer(env: Env, clientIp: string): McpServer {
         solver: z
           .enum(["auto", "exact", "nsga3"]).default("auto")
           .describe("'auto': exact HiGHS MILP frontier where the problem is linear, NSGA-III for product templates. 'exact' or 'nsga3' forces one."),
+        exclude_pfas: z
+          .boolean().default(true)
+          .describe("Drop ingredients that screen as possible PFAS (OECD definition: a fully fluorinated CF3/CF2 carbon), e.g. fluorosurfactants and PTFE. Default true; set false to allow them, labelled as possible_pfas."),
         surfactant_synergy: z
           .boolean().default(false)
           .describe("Credit synergistic surfactant pairs (regular-solution theory) in the performance score; exact solver only"),
@@ -278,6 +283,7 @@ function buildServer(env: Env, clientIp: string): McpServer {
           max_single_ingredient_pct: a.max_single_ingredient_pct,
           exclude_ingredients: a.exclude_ingredients,
           exclude_ethoxylates: a.exclude_ethoxylates,
+          exclude_pfas: a.exclude_pfas,
           require_complete_product: a.require_complete_product,
           solver: a.solver,
           surfactant_synergy: a.surfactant_synergy,
