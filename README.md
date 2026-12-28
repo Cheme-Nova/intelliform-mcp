@@ -24,7 +24,7 @@ All tools are read-only (`readOnlyHint: true`). None of them create, change or d
 ## Example
 > Use IntelliForm to design a bio-based food emulsifier system under $4/kg, then simulate a 200 kg pilot batch and generate its carbon passport.
 
-Result: mono/diglycerides 66% · lecithin 15% · SSL 8% at $3.96/kg and 82.7% bio-based. The 200 kg pilot batch runs 1.7 h at 97% yield. Footprint: 1.75 kg CO₂e/kg (grade A, 93% from raw materials); CBAM not applicable.
+Result (live, v0.6.0): mono/diglycerides 70% · dipotassium phosphate 17.1% · SSL 12.9% at $3.58/kg, 73% bio-based (the exact frontier reaches 87.6% bio-based at $4.00/kg). The 200 kg pilot batch runs 2.0 h at 97% yield. Footprint: 1.64 kg CO₂e/kg (grade A, 96% from raw materials, self-declared); CBAM not applicable.
 
 ## Connect
 Works with any MCP client. Point it at the endpoint above.
