@@ -13,7 +13,8 @@ All tools are read-only (`readOnlyHint: true`). None of them create, change or d
 
 | Tool | What it does |
 |---|---|
-| `find_pareto_formulations` | NSGA-III Pareto frontier over cost, bio-based content and performance. With `target_function` set, every ingredient performs that function; with `product_template` set (e.g. `rinse_off_conditioner`), every blend is a complete product inside that template's phases. Includes eco scores, a balanced recommendation, and notes on the constraints applied. |
+| `find_pareto_formulations` | Pareto frontier over cost, bio-based content and performance. `solver: "auto"` computes the exact frontier with a HiGHS MILP (augmented epsilon-constraint, deterministic) for functional systems and raw blends, and uses NSGA-III for product templates. With `target_function` set, every ingredient performs that function; with `product_template` set, every blend is a complete product inside that template's phases. Options: `exclude_ingredients`, `exclude_ethoxylates`, `surfactant_synergy` (exact solver), `require_complete_product`, `max_single_ingredient_pct`, `max_solutions`, `detail`. Returns the balanced (TOPSIS) recommendation in full, a spread of frontier solutions, the constraints applied and provenance (solver, versions, seed, limits). |
+| `list_product_templates` | The 22 finished-product templates (creams, shampoo, degreasers, laundry, ag adjuvants, paints, oral syrup, beverages, ...) with their phase ranges. |
 | `simulate_manufacturing` | Digital twin: process steps, cycle time, yield, energy/CO₂ and scale-up risks, from lab to production scale. |
 | `generate_carbon_passport` | ISO 14067-style cradle-to-gate footprint (kg CO₂e/kg) split into Scopes 1/2/3, with an EU CBAM applicability check by CN code. |
 | `lookup_ingredients` | CAS, SMILES and molecular weight via PubChem. |
@@ -34,7 +35,7 @@ Works with any MCP client. Point it at the endpoint above.
 - **OpenAI Responses API:** tool `{"type":"mcp","server_label":"intelliform","server_url":"https://intelliform-mcp.chemenova.workers.dev/mcp"}`; the Anthropic Messages API takes the same URL via its MCP connector.
 
 ## Limits and accuracy
-- Public tier: 30 tool calls per hour per client. The first call after a quiet period can take up to about a minute.
+- Public tier: rate-limited per client (at most 30 tool calls per hour here; the IntelliForm API applies its own free-tier limit to optimizer calls). The first call after a quiet period can take up to about a minute.
 - Results are model outputs for screening and R&D planning. Verify formulations in the lab, and have carbon footprints third-party verified before you make any claims.
 
 ## Privacy

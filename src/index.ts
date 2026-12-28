@@ -50,21 +50,116 @@ function overLimit(ip: string, limit: number): boolean {
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
 const ok = (data: unknown): ToolResult => {
   let text = JSON.stringify(data, null, 1);
-  if (text.length > MAX_CHARS) text = JSON.stringify({ truncated: true, preview: text.slice(0, MAX_CHARS) });
+  if (text.length > MAX_CHARS) text = JSON.stringify(data);
+  if (text.length > MAX_CHARS) {
+    text = JSON.stringify({
+      truncated: true,
+      note: `Result exceeded ${MAX_CHARS} characters; the first part is shown as text. Narrow the request for a complete result.`,
+      preview: text.slice(0, MAX_CHARS - 400),
+    });
+  }
   return { content: [{ type: "text", text }] };
 };
 const fail = (msg: string): ToolResult => ({ content: [{ type: "text", text: msg }], isError: true });
+
+// ── response shaping: complete, valid JSON that fits an agent's context ──
+type Sol = Record<string, any>;
+function summarizeSafety(s: any) {
+  if (!s || typeof s !== "object") return s;
+  return { safe: s.safe, blocking: s.blocking, summary: s.summary, flags: s.flags };
+}
+function compactSolution(s: Sol, detail: "summary" | "full"): Sol {
+  const out: Sol = {
+    solution_id: s.solution_id,
+    cost_per_kg: s.cost_per_kg,
+    bio_pct: s.bio_pct,
+    perf_score: s.perf_score,
+    eco_score: s.eco_score,
+    blend: s.blend,
+    safety: summarizeSafety(s.safety),
+  };
+  if (s.synergy_bonus != null) out.synergy_bonus = s.synergy_bonus;
+  if (detail === "full") {
+    if (s.function_coverage) out.function_coverage = s.function_coverage;
+    if (s.phase_breakdown) out.phase_breakdown = s.phase_breakdown;
+  } else if (s.function_coverage) {
+    // one line per phase: "met" / "optional" / missing
+    out.phases = Object.fromEntries(
+      Object.entries(s.function_coverage as Record<string, any>).map(([k, v]) => [k, `${v.status} (${v.pct}%)`]),
+    );
+  }
+  return out;
+}
+/** Pick n solutions spread across the frontier's cost range. */
+function spread(front: Sol[], n: number): Sol[] {
+  if (front.length <= n) return front;
+  const byCost = [...front].sort((a, b) => a.cost_per_kg - b.cost_per_kg);
+  const picked: Sol[] = [];
+  for (let i = 0; i < n; i++) {
+    const s = byCost[Math.round((i * (byCost.length - 1)) / Math.max(1, n - 1))];
+    if (!picked.includes(s)) picked.push(s);
+  }
+  return picked;
+}
+export function shapePareto(d: any, maxSolutions: number, detail: "summary" | "full"): unknown {
+  if (!d || !Array.isArray(d.frontier)) return d;
+  const rec = d.recommended;
+  const others = d.frontier.filter((s: Sol) => !rec || s.solution_id !== rec.solution_id);
+  let n = maxSolutions;
+  const build = (k: number, det: "summary" | "full") => ({
+    success: d.success,
+    error_msg: d.error_msg ?? undefined,
+    backend: d.backend,
+    product_template: d.product_template ?? undefined,
+    n_solutions: d.n_solutions,
+    returned: Math.min(k, others.length) + (rec ? 1 : 0),
+    recommended: rec ? { ...compactSolution(rec, "full"), why: "Balanced trade-off across cost, bio-based content and performance (TOPSIS)" } : null,
+    frontier: spread(others, k).map((s) => compactSolution(s, det)),
+    notes: d.notes,
+    pool_size: d.pool_size,
+    provenance: d.provenance ?? undefined,
+  });
+  let out = build(n, detail);
+  // stay well inside MAX_CHARS with complete JSON: drop detail first, then solutions
+  while (JSON.stringify(out, null, 1).length > MAX_CHARS - 500 && (detail === "full" || n > 1)) {
+    if (detail === "full") detail = "summary";
+    else n -= 1;
+    out = build(n, detail);
+  }
+  return out;
+}
+export function shapeTemplates(d: any): unknown {
+  if (!Array.isArray(d)) return d;
+  return d.map((t: any) => ({
+    product_type: t.product_type,
+    label: t.label,
+    vertical: t.vertical,
+    process: t.process,
+    target_ph: t.target_ph ?? undefined,
+    phases: (t.phases ?? []).map((ph: any) => ({
+      name: ph.name,
+      range_pct: `${ph.min_pct}-${ph.max_pct}`,
+      required: ph.required,
+      functions: ph.functions_allowed,
+    })),
+  }));
+}
 
 function buildServer(env: Env, clientIp: string): McpServer {
   const api = (env.INTELLIFORM_API_URL || "https://intelliform-4x48.onrender.com").replace(/\/$/, "");
   const perIp = Number(env.MCP_PER_IP_HOURLY || "30");
 
-  async function call(method: "GET" | "POST", path: string, payload?: unknown): Promise<ToolResult> {
+  async function call(
+    method: "GET" | "POST",
+    path: string,
+    payload?: unknown,
+    shape: (data: any) => unknown = (d) => d,
+  ): Promise<ToolResult> {
     if (overLimit(clientIp, perIp)) {
       return fail(`IntelliForm public tier limit reached (${perIp} tool calls per hour per client). Try again later.`);
     }
     const headers: Record<string, string> = {
-      "User-Agent": "intelliform-mcp/0.4",
+      "User-Agent": "intelliform-mcp/0.5",
       "Content-Type": "application/json",
       // Real end-user IP (from Cloudflare) so IntelliForm rate-limits per user, not per Worker
       "X-Forwarded-For": clientIp,
@@ -79,18 +174,19 @@ function buildServer(env: Env, clientIp: string): McpServer {
       });
       if (r.status === 429) return fail("IntelliForm free-tier limit reached. Try again later.");
       if (!r.ok) return fail(`IntelliForm API error ${r.status}: ${(await r.text()).slice(0, 300)}`);
-      return ok(await r.json());
+      return ok(shape(await r.json()));
     } catch (e) {
       return fail(`IntelliForm API unreachable (it may be waking up — retry in a minute): ${String(e)}`);
     }
   }
 
   const server = new McpServer(
-    { name: "intelliform", title: "IntelliForm by ChemeNova", version: "0.4.2", websiteUrl: "https://chemenova.com/intelliform/free" },
+    { name: "intelliform", title: "IntelliForm by ChemeNova", version: "0.5.0", websiteUrl: "https://chemenova.com/intelliform/free" },
     {
       instructions:
         "IntelliForm is ChemeNova's platform for green specialty chemical formulation. Its tools find " +
-        "cost / bio-based / performance trade-off formulations, design functional systems (emulsifiers, " +
+        "cost / bio-based / performance trade-off formulations (exact HiGHS MILP frontier or NSGA-III), " +
+        "build finished products from 22 product templates, design functional systems (emulsifiers, " +
         "surfactants, thickeners), " +
         (env.MCP_ENABLE_QSAR === "1" ? "predict molecular properties from SMILES, " : "") +
         (env.MCP_ENABLE_DIAGNOSE === "1" ? "diagnose failed batches, " : "") +
@@ -111,13 +207,18 @@ function buildServer(env: Env, clientIp: string): McpServer {
     {
       title: "Find Pareto-optimal formulations",
       description:
-        "Find Pareto-optimal green formulations with ChemeNova's IntelliForm NSGA-III optimizer, trading off cost (USD/kg), " +
+        "Find Pareto-optimal green formulations with ChemeNova's IntelliForm, trading off cost (USD/kg), " +
         "bio-based content (%) and performance score (0-100) over IntelliForm's curated ingredient database. " +
+        "solver='auto' computes the exact frontier with a HiGHS MILP (augmented epsilon-constraint; deterministic) " +
+        "for functional systems and raw blends, and uses NSGA-III for product templates. " +
         "With target_function set (e.g. emulsifier, surfactant, thickener), every ingredient in each blend performs " +
         "that function, giving a functional system. With product_template set (e.g. rinse_off_conditioner), every " +
         "blend is a complete product inside that template's phases (water, actives, preservative, pH adjuster, ...). " +
-        "Without either, blends are finished-product formulations within the vertical's function limits. Returns the Pareto frontier, a balanced 'recommended' solution, eco scores, and " +
-        "'notes' listing the constraints applied.",
+        "Without either, blends are finished products built from the vertical's default template; set " +
+        "require_complete_product=false for raw ingredient blends. Returns the balanced 'recommended' solution " +
+        "(TOPSIS) in full, the frontier (detail='summary' by default: metrics, blend and safety per solution), " +
+        "'notes' listing the constraints applied, and 'provenance' (solver, versions, seed, limits). " +
+        "Call list_product_templates to see every template and its phase ranges.",
       annotations: { title: "Find Pareto-optimal formulations", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       inputSchema: z.object({
         vertical,
@@ -140,20 +241,50 @@ function buildServer(env: Env, clientIp: string): McpServer {
           .number().min(10).max(100).optional()
           .describe("Cap any one ingredient (default 70% when target_function is set)"),
         exclude_ingredients: z.array(z.string()).max(30).optional().describe("Ingredient names (or name fragments) to exclude"),
+        exclude_ethoxylates: z
+          .boolean().default(false)
+          .describe("Drop every ethoxylated ingredient (PEGs, -eth names, polysorbates) without listing names"),
+        require_complete_product: z
+          .boolean().default(true)
+          .describe("Without target_function or product_template: true builds the vertical's default finished product; false returns raw ingredient blends (still safety-screened)"),
+        solver: z
+          .enum(["auto", "exact", "nsga3"]).default("auto")
+          .describe("'auto': exact HiGHS MILP frontier where the problem is linear, NSGA-III for product templates. 'exact' or 'nsga3' forces one."),
+        surfactant_synergy: z
+          .boolean().default(false)
+          .describe("Credit synergistic surfactant pairs (regular-solution theory) in the performance score; exact solver only"),
+        max_solutions: z
+          .number().int().min(1).max(15).default(6)
+          .describe("How many frontier solutions to return besides 'recommended' (spread across the cost range). The full count is in n_solutions."),
+        detail: z
+          .enum(["summary", "full"]).default("summary")
+          .describe("'summary': metrics, blend and safety per solution. 'full': adds function_coverage and phase_breakdown to each."),
       }),
     },
     async (a) => {
       if (a.product_template && a.target_function) {
         return fail("Use product_template or target_function, not both: a template builds a complete product, target_function a functional system.");
       }
-      return call("POST", "/api/v1/optimize/pareto", {
-        vertical: a.vertical,
-        target_function: a.target_function,
-        product_template: a.product_template,
-        max_single_ingredient_pct: a.max_single_ingredient_pct,
-        exclude_ingredients: a.exclude_ingredients,
-        constraints: { max_cost: a.max_cost_usd_per_kg, min_bio: a.min_bio_based_pct, min_perf: a.min_performance },
-      });
+      if (a.surfactant_synergy && a.solver === "nsga3") {
+        return fail("surfactant_synergy works with the exact solver only: use solver 'auto' or 'exact'.");
+      }
+      return call(
+        "POST",
+        "/api/v1/optimize/pareto",
+        {
+          vertical: a.vertical,
+          target_function: a.target_function,
+          product_template: a.product_template,
+          max_single_ingredient_pct: a.max_single_ingredient_pct,
+          exclude_ingredients: a.exclude_ingredients,
+          exclude_ethoxylates: a.exclude_ethoxylates,
+          require_complete_product: a.require_complete_product,
+          solver: a.solver,
+          surfactant_synergy: a.surfactant_synergy,
+          constraints: { max_cost: a.max_cost_usd_per_kg, min_bio: a.min_bio_based_pct, min_perf: a.min_performance },
+        },
+        (d) => shapePareto(d, a.max_solutions, a.detail),
+      );
     },
   );
 
@@ -186,6 +317,26 @@ function buildServer(env: Env, clientIp: string): McpServer {
       async (a) => call("POST", "/api/v1/reformulate", a),
     );
   }
+
+  server.registerTool(
+    "list_product_templates",
+    {
+      title: "List product templates",
+      description:
+        "List IntelliForm's finished-product templates (ChemeNova), e.g. ow_cream, sulfate_free_shampoo, hd_degreaser, " +
+        "latex_paint_interior, oral_syrup: each with its vertical, process, target pH and phase ranges. Pass a " +
+        "product_type to find_pareto_formulations as product_template.",
+      annotations: { title: "List product templates", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      inputSchema: z.object({ vertical: vertical.optional().describe("Only this vertical's templates") }),
+    },
+    async (a) =>
+      call(
+        "GET",
+        `/api/v1/product-templates${a.vertical ? `?vertical=${encodeURIComponent(a.vertical)}` : ""}`,
+        undefined,
+        shapeTemplates,
+      ),
+  );
 
   server.registerTool(
     "simulate_manufacturing",
