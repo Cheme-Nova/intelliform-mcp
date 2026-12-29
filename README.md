@@ -22,9 +22,9 @@ All tools are read-only (`readOnlyHint: true`). None of them create, change or d
 | `list_verticals` | Supported industries: personal care, food, industrial, agricultural, pharmaceutical, fabric & laundry, paint & coatings. |
 
 ## Example
-> Use IntelliForm to design a bio-based food emulsifier system under $4/kg, then simulate a 200 kg pilot batch and generate its carbon passport.
+> Use IntelliForm to find a PFAS-free wetting agent system for paints and coatings, then simulate a 200 kg pilot batch and generate its carbon passport.
 
-Result: mono/diglycerides 66% · lecithin 15% · SSL 8% at $3.96/kg and 82.7% bio-based. The 200 kg pilot batch runs 1.7 h at 97% yield. Footprint: 1.75 kg CO₂e/kg (grade A, 93% from raw materials); CBAM not applicable.
+Result (live, v0.6.0): fluorocarbon surfactant and PTFE wax screened out as PFAS; soy lecithin 70% · alkyl polyglucoside 30% at $5.01/kg, 98.5% bio-based (the conventional TMDD route scores higher on performance but costs $10.40/kg at 28.5% bio-based). The 200 kg pilot batch runs 1.5 h at 97% yield. Footprint: 1.35 kg CO₂e/kg (grade A, 96% from raw materials, self-declared); CBAM not applicable.
 
 ## Connect
 Works with any MCP client. Point it at the endpoint above.
